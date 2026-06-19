@@ -1,0 +1,963 @@
+<!--
+Decent TallyBox (Wallet) Transaction Script
+Version: 2.932 (MVP)
+Updated: 2026-06-19
+
+This script enables a Tallybox wallet (https://wallet.mixoftix.net) for secure management of
+tokens on a DAG network. This implementation provides AES-256-CBC encryption
+for private keys, RFC 6979-compliant ECDSA signatures, and offline transaction signing.
+
+Licensed under the GNU General Public License v3 (GPL-3), this software is open-source, ensuring
+freedom to use, modify, and distribute. Derivative works must also be open-source under GPL-3,
+and source code must be provided with distributions.
+
+MixofTix Was Here!
+by shahiN Noursalehi
+-->
+
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Decent TallyBox - Wallet Transaction</title>
+    <meta name="description" content="for curious minds">
+    <meta name="author" content="shahiN Noursalehi">
+    <link rel="stylesheet" href="tallybox_wallet_offline/tallybox_wallet.css">
+</head>
+<body class="dark-mode">
+    <header>
+        <h1>Decent TallyBox</h1>
+        <p>(Wallet Transaction)</p>
+
+        <label>
+            <input type="checkbox" id="darkModeToggle" checked onchange="toggleDarkMode()"> Dark Mode
+        </label>
+        <br>
+        <label>
+            <input type="checkbox" id="detailDataFlowToggle" onchange="toggleDetailDataFlow()"> Detail Data Flow
+        </label>
+    </header>
+
+    <div class="button-container">
+        <button id="myWalletButton" onclick="showMyWalletForm()">My Wallet</button>
+        <button id="receiveButton" onclick="showReceiveWallet()">Receive</button>
+        <button id="signButton" onclick="showTransactionInput()">Sign</button>
+    </div>
+
+    <!-- My Wallet Form -->
+    <div id="loadWalletForm" class="input-container" style="display: none;">
+        <div>
+            <label for="walletFile">Wallet XML File:</label>
+            <div class="file-input-wrapper">
+                <input type="file" id="walletFile" accept=".xml">
+            </div>
+        </div>
+        <div>
+            <label for="loadLocalPassword">Local Password:</label>
+            <input type="password" id="loadLocalPassword" placeholder="Enter local password">
+        </div>
+        <div>
+            <label for="loadGraph">Graph:</label>
+            <select id="loadGraph">
+                <!-- Options will be populated dynamically -->
+            </select>
+        </div>
+        <button id="initializeBtn" onclick="initializeWallet()">Load Wallet</button>
+        <div id="closeWalletContainer" class="close-wallet-container" style="display: none;">
+            <button class="close-wallet-btn" onclick="closeWallet()">Close Wallet</button>
+        </div>
+    </div>
+
+    <!-- Receive Wallet -->
+    <div id="receiveWallet" style="display: none; text-align: center;">
+        <div id="qrcode" style="display: none;"></div>
+        <div id="receiveWalletResult" class="result-box" style="display: none;"></div>
+        <label id="pointOfSaleLabel" style="display: none; text-align: left; margin-top: 10px;">
+            <input type="checkbox" id="pointOfSaleToggle" onchange="togglePointOfSale()"> Point of Sale
+        </label>
+        <div id="pointOfSaleForm" class="input-container" style="display: none;">
+			<div>
+				<label for="graphLoginReceive">Graph To:</label>
+				<input type="text" id="graphLoginReceive" >
+			</div>
+			<div>
+				<label for="posTokenSelect">Token Name:</label>
+				<select id="posTokenSelect" onchange="updatePosState(); updateReceiveContent()">
+					<!-- Populated dynamically -->
+				</select>
+			</div>
+            <div>
+                <label for="posTokenAmount">Amount:</label>
+                <input type="number" id="posTokenAmount" placeholder="Enter amount of token" min="0" step="0.00000001" oninput="validateAmount(this); updatePosState(); updateReceiveContent()">
+            </div>
+            <div>
+                <label for="posOrderId">Order ID:</label>
+                <input type="text" id="posOrderId" placeholder="Optional order ID" oninput="updatePosState(); updateReceiveContent()">
+            </div>
+        </div>
+    </div>
+
+    <!-- Transaction Input -->
+    <div id="transactionInput" class="input-container" style="display: none;">
+        <div style="display: flex; justify-content: flex-end; align-items: center; margin-bottom: 10px;">
+            <span id="pasteError" class="network-note" style="margin-right: 10px;"></span>
+            <button id="pasteButton" class="copy-button" onclick="pasteToTargetAddress()">Paste</button>
+        </div>
+		<div>
+			<label for="graphLoginSign">Graph From:</label>
+            <input type="text" id="graphLoginSign" >
+		</div>
+		<div>
+			<label for="graphInput">Graph To:</label>
+			<select id="graphInput">
+				<!-- Options will be populated dynamically -->
+			</select>
+		</div>
+        <div>
+            <label for="targetAddress">Target Address:</label>
+            <input type="text" id="targetAddress" placeholder="Enter target wallet address">
+        </div>
+		<div>
+			<label for="tokenSelect">Token Name:</label>
+			<select id="tokenSelect">
+				<!-- Populated dynamically -->
+			</select>
+		</div>
+        <div>
+            <label for="tokenAmount">Amount:</label>
+            <input type="number" id="tokenAmount" placeholder="Enter amount of token" min="0" step="0.00000001" oninput="validateAmount(this)">
+        </div>
+		<div>
+			<label for="orderId">Order ID:</label>
+			<input type="text" id="orderId" placeholder="Optional order ID">
+        </div>
+        <button onclick="signTransaction()">Sign Transaction</button>
+    </div>
+
+    <!-- Result Boxes -->
+    <div id="loadWalletResult" class="result-box" style="display: none;"></div>
+    <div id="loadWalletSuccess" class="wallet-box" style="display: none;"></div>
+    <div id="transactionResult" class="result-box" style="display: none;"></div>
+    <div id="transactionBroadcast" class="provisioning-box" style="display: none;"></div>
+    <div id="errorBox" class="error-box" style="display: none;"></div>
+
+    <footer>by shahiN Noursalehi <br> With special thanks to Grok, for all credit and support.</footer>
+
+    <!-- External scripts -->
+    <script src="tallybox_wallet_offline/elliptic.min.js"></script>
+    <script src="tallybox_wallet_offline/md5.js"></script>
+    <script src="tallybox_wallet_offline/crypto-js.min.js"></script>
+    <script src="tallybox_wallet_offline/qrcode.min.js"></script>
+    <script src="tallybox_wallet_offline/tallybox_wallet_inc.js"></script>
+
+    <script>
+        // Decimal formatting function
+        function formatDecimal(number) {
+            const num = Number(number);
+            if (isNaN(num)) return "0.00000000";
+            return num.toFixed(8);
+        }
+    
+        // Validate amount input
+        function validateAmount(input) {
+            const value = input.value;
+            if (value) {
+                const num = Number(value);
+                if (num < 0) {
+                    input.value = '';
+                    document.getElementById('pasteError').textContent = 'Amount cannot be negative';
+                } else {
+                    const decimalPart = value.split('.')[1];
+                    if (decimalPart && decimalPart.length > 8) {
+                        input.value = formatDecimal(num);
+                        document.getElementById('pasteError').textContent = 'Maximum 8 decimal places allowed';
+                    } else {
+                        document.getElementById('pasteError').textContent = '';
+                    }
+                }
+            }
+        }
+
+		// ==================== GLOBAL CONFIGURATION ====================
+		const graphDomains = [
+			{ 
+				domain: 'gpp_mars.mixoftix.net', 
+				tokens: ['USD', 'TLH', 'IRR'] 
+			},
+			{ 
+				domain: 'gpp_venus.mixoftix.net', 
+				tokens: ['2ZR'] 
+			},
+			{ 
+				domain: 'gpp_pluto.mixoftix.net', 
+				tokens: ['USD'] 
+			}
+		];
+		
+		// Helper function
+		function getTokensForGraph(domain) {
+			const graph = graphDomains.find(g => g.domain === domain);
+			return graph ? graph.tokens : ['USD']; // fallback
+		}
+
+		// RECEIVE: Populate token dropdowns based on selected graph
+		function populateTokenDropdowns(selectedGraphDomain) {
+			const tokens = getTokensForGraph(selectedGraphDomain);
+		
+			// Send Transaction Token
+			const tokenSelect = document.getElementById('tokenSelect');
+			tokenSelect.innerHTML = '<option value="null" selected>null</option>';
+			tokens.forEach(token => {
+				const opt = document.createElement('option');
+				opt.value = token;
+				opt.textContent = token;
+				tokenSelect.appendChild(opt);
+			});
+		
+			// Point of Sale Token
+			const posTokenSelect = document.getElementById('posTokenSelect');
+			posTokenSelect.innerHTML = '<option value="null" selected>null</option>';
+			tokens.forEach(token => {
+				const opt = document.createElement('option');
+				opt.value = token;
+				opt.textContent = token;
+				posTokenSelect.appendChild(opt);
+			});
+		}
+
+		// SIGN: Populate token dropdowns based on selected graph
+		function populateTokenDropdownsSign(graphFrom, graphTo) {
+			const tokensFrom = getTokensForGraph(graphFrom);
+			const tokensTo   = getTokensForGraph(graphTo);
+			
+			// Get intersection (common tokens)
+			const commonTokens = tokensFrom.filter(token => tokensTo.includes(token));
+		
+			const tokenSelect = document.getElementById('tokenSelect');
+			tokenSelect.innerHTML = '<option value="null" selected>null</option>';
+			
+			if (commonTokens.length === 0) {
+				const opt = document.createElement('option');
+				opt.value = "null";
+				opt.textContent = "(No common tokens)";
+				tokenSelect.appendChild(opt);
+				return;
+			}
+			
+			commonTokens.forEach(token => {
+				const opt = document.createElement('option');
+				opt.value = token;
+				opt.textContent = token;
+				tokenSelect.appendChild(opt);
+			});
+		}
+
+        let selectedGraph = graphDomains[0].domain;
+    
+        // Global wallet state
+        let currentKeyPair = null;
+        let currentCompressedKey = '';
+        let currentPublicKeyB58 = '';
+        let currentWalletAddress = '';
+        let currentWalletName = '';
+    
+        // Point of Sale state
+        let posState = {
+            isChecked: false,
+            token: 'null',
+            amount: '',
+            orderId: ''
+        };
+
+        // Theme toggling
+        function toggleDarkMode() {
+            document.body.classList.toggle('dark-mode');
+            document.body.classList.toggle('light-mode');
+        }
+    
+        // Toggle detail data flow (cleaned)
+        function toggleDetailDataFlow() {
+            const isChecked = document.getElementById('detailDataFlowToggle').checked;
+            const loadWalletResult = document.getElementById('loadWalletResult');
+            const transactionResult = document.getElementById('transactionResult');
+            const broadcastDetails = document.getElementById('broadcastDetails');
+
+            if (loadWalletResult.textContent) {
+                loadWalletResult.style.display = isChecked ? 'block' : 'none';
+            }
+            if (transactionResult.textContent) {
+                transactionResult.style.display = isChecked ? 'block' : 'none';
+            }
+            if (broadcastDetails.textContent) {
+                broadcastDetails.style.display = isChecked ? 'block' : 'none';
+            }
+        }
+
+        // Toggle Point of Sale form
+        function togglePointOfSale() {
+            const isChecked = document.getElementById('pointOfSaleToggle').checked;
+            posState.isChecked = isChecked;
+            document.getElementById('pointOfSaleForm').style.display = isChecked ? 'block' : 'none';
+            updateReceiveContent();
+        }
+    
+        function updatePosState() {
+            posState.token = document.getElementById('posTokenSelect').value;
+            posState.amount = document.getElementById('posTokenAmount').value;
+            posState.orderId = document.getElementById('posOrderId').value;
+        }
+    
+        // Wallet QC function (unchanged)
+        function walletQc(wallet_address) {
+            let walletQcResult = true;
+            let errorMessage = '';
+    
+            if (wallet_address.length < 40) {
+                walletQcResult = false;
+                errorMessage = 'Wallet address must be at least 40 characters long.';
+            }
+    
+            if (walletQcResult) {
+                if (wallet_address.substring(0, 3) !== "box") {
+                    walletQcResult = false;
+                    errorMessage = 'Wallet address must start with "box".';
+                }
+            }
+    
+            if (walletQcResult) {
+                const algorithmChar = wallet_address.substring(3, 4);
+                if (!["A", "B", "C"].includes(algorithmChar)) {
+                    walletQcResult = false;
+                    errorMessage = 'Wallet address algorithm indicator (4th character) must be A, B, or C.';
+                }
+            }
+    
+            if (walletQcResult) {
+                const walletMd5 = wallet_address.substring(4, 15);
+                const walletRaw = wallet_address.substring(15);
+                const walletMd5Raw = md5(walletRaw).substring(0, 11);
+    
+                if (walletMd5Raw !== walletMd5) {
+                    walletQcResult = false;
+                    errorMessage = 'Wallet address checksum verification failed.';
+                }
+            }
+    
+            return { isValid: walletQcResult, error: errorMessage };
+        }
+
+        function setActiveButton(buttonId) {
+            document.querySelectorAll('.button-container button').forEach(btn => {
+                btn.classList.remove('active', 'wallet-loaded-active');
+            });
+            
+            const button = document.getElementById(buttonId);
+            
+            if (buttonId === 'myWalletButton' && button.classList.contains('wallet-loaded')) {
+                button.classList.add('wallet-loaded-active');
+            } else {
+                button.classList.add('active');
+            }
+        }
+
+        // My wallet UI
+        function showMyWalletForm() {
+            const elementsToHide = [
+                'receiveWallet', 'transactionInput', 
+                'loadWalletResult', 'loadWalletSuccess', 
+                'transactionResult', 'transactionBroadcast', 'errorBox'
+            ];
+            elementsToHide.forEach(id => document.getElementById(id).style.display = 'none');
+            
+            document.getElementById('loadWalletForm').style.display = 'block';
+            document.getElementById('pasteError').textContent = '';
+            
+            if (currentWalletAddress) {
+                disableLoadWalletForm();
+                document.getElementById('closeWalletContainer').style.display = 'block';
+            } else {
+                enableLoadWalletForm();
+                document.getElementById('closeWalletContainer').style.display = 'none';
+            }
+
+            setActiveButton('myWalletButton');
+        }
+    
+        function enableLoadWalletForm() {
+            document.getElementById('walletFile').disabled = false;
+            document.getElementById('loadLocalPassword').disabled = false;
+            document.getElementById('loadGraph').disabled = false;
+            document.getElementById('initializeBtn').disabled = false;
+        }
+    
+        function disableLoadWalletForm() {
+            document.getElementById('walletFile').disabled = true;
+            document.getElementById('loadLocalPassword').disabled = true;
+            document.getElementById('loadGraph').disabled = true;
+            document.getElementById('initializeBtn').disabled = true;
+        }
+    
+        // Close wallet (cleaned - no history)
+        function closeWallet() {
+            currentKeyPair = null;
+            currentCompressedKey = '';
+            currentPublicKeyB58 = '';
+            currentWalletAddress = '';
+            currentWalletName = '';
+        
+            posState = {
+                isChecked: false,
+                token: 'null',
+                amount: '',
+                orderId: ''
+            };
+        
+			selectedGraph = graphDomains[0].domain;
+			populateTokenDropdowns(selectedGraph);
+        
+            // Clear form inputs
+            document.getElementById('walletFile').value = '';
+            document.getElementById('loadLocalPassword').value = '';
+            document.getElementById('loadGraph').value = 'gpp.mixoftix.net';
+            document.getElementById('targetAddress').value = '';
+            document.getElementById('tokenSelect').value = 'null';
+            document.getElementById('tokenAmount').value = '';
+            document.getElementById('graphInput').value = '';
+            document.getElementById('orderId').value = '';
+            document.getElementById('posTokenSelect').value = 'null';
+            document.getElementById('posTokenAmount').value = '';
+            document.getElementById('posOrderId').value = '';
+
+            // Clear display elements
+            document.getElementById('loadWalletResult').textContent = '';
+            document.getElementById('loadWalletSuccess').textContent = '';
+            document.getElementById('transactionResult').textContent = '';
+            document.getElementById('errorBox').textContent = '';
+            document.getElementById('receiveWalletResult').textContent = '';
+            document.getElementById('qrcode').innerHTML = '';
+        
+            const elementsToHide = [
+                'receiveWallet', 'transactionInput', 
+                'loadWalletResult', 'loadWalletSuccess', 
+                'transactionResult', 
+                'errorBox', 'pointOfSaleForm', 'pointOfSaleLabel', 'qrcode', 
+                'receiveWalletResult'
+            ];
+            elementsToHide.forEach(id => document.getElementById(id).style.display = 'none');
+        
+            document.getElementById('pointOfSaleToggle').checked = false;
+        
+            const myWalletButton = document.getElementById('myWalletButton');
+            myWalletButton.textContent = 'My Wallet';
+            myWalletButton.classList.remove('wallet-loaded');
+        
+            document.getElementById('loadWalletForm').style.display = 'block';
+            enableLoadWalletForm();
+            document.getElementById('closeWalletContainer').style.display = 'none';
+            
+            setActiveButton('myWalletButton');
+        }
+    
+        // Receive wallet UI
+        function showReceiveWallet() {
+            const elementsToHide = [
+                'loadWalletForm', 'transactionInput', 
+                'loadWalletResult', 'loadWalletSuccess', 
+                'transactionResult', 'transactionBroadcast', 'errorBox'
+            ];
+            elementsToHide.forEach(id => document.getElementById(id).style.display = 'none');
+            
+            document.getElementById('receiveWallet').style.display = 'block';
+            document.getElementById('qrcode').style.display = 'none';
+            document.getElementById('receiveWalletResult').style.display = 'none';
+            document.getElementById('pointOfSaleLabel').style.display = 'none';
+            document.getElementById('pasteError').textContent = '';
+            
+            if (!currentWalletAddress) {
+                document.getElementById('errorBox').textContent = 'Error: No wallet loaded. Load a wallet first.';
+                document.getElementById('errorBox').style.display = 'block';
+            } else {
+                document.getElementById('qrcode').style.display = 'block';
+                document.getElementById('pointOfSaleLabel').style.display = 'block';
+                document.getElementById('receiveWalletResult').style.display = 'block';
+                
+                document.getElementById('pointOfSaleToggle').checked = posState.isChecked;
+                document.getElementById('posTokenSelect').value = posState.token;
+                document.getElementById('posTokenAmount').value = posState.amount;
+                document.getElementById('posOrderId').value = posState.orderId;
+                document.getElementById('pointOfSaleForm').style.display = posState.isChecked ? 'block' : 'none';
+
+				document.getElementById('graphLoginReceive').value = selectedGraph;
+				document.getElementById('graphLoginReceive').disabled = true;
+                updateReceiveContent();
+            }
+
+            setActiveButton('receiveButton');
+        }
+    
+        function updateReceiveContent() {
+            if (!currentWalletAddress) return;
+            let qrText;
+            const isPosChecked = document.getElementById('pointOfSaleToggle').checked;
+            if (isPosChecked) {
+                const tokenName = document.getElementById('posTokenSelect').value;
+                const amount = formatDecimal(document.getElementById('posTokenAmount').value || '0');
+                const orderId = document.getElementById('posOrderId').value || '';
+                qrText = `tallybox~parcel_of_pos~graph_to~${selectedGraph}~wallet_to~${currentWalletAddress}~order_id~${orderId}~order_amount~${amount}~order_currency~${tokenName}`;
+            } else {
+                qrText = currentWalletAddress;
+            }
+            document.getElementById('qrcode').innerHTML = '';
+            new QRCode(document.getElementById('qrcode'), {
+                text: qrText,
+                width: 200,
+                height: 200,
+                colorDark: '#000000',
+                colorLight: '#ffffff',
+                correctLevel: QRCode.CorrectLevel.H
+            });
+            document.getElementById('receiveWalletResult').innerHTML = 
+                `<div class="wallet-label">Wallet Address:</div>` +
+                `<div class="wallet-string">${qrText}</div>` +
+                `<div class="wallet-copy"><button id="receiveCopyButton" class="copy-button">Copy</button></div>`;
+            
+            const copyButton = document.getElementById('receiveCopyButton');
+            copyButton.onclick = () => copyToClipboard(qrText, 'receiveCopyButton');
+        }
+
+        // Format functions (kept as they are used elsewhere)
+        function formatTimestamp(date) {
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            const hours = String(date.getHours()).padStart(2, '0');
+            const minutes = String(date.getMinutes()).padStart(2, '0');
+            const seconds = String(date.getSeconds()).padStart(2, '0');
+            return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+        }
+
+        // Wallet initialization (unchanged except minor cleanup)
+        function initializeWallet() {
+            const fileInput = document.getElementById('walletFile');
+            const localPassword = document.getElementById('loadLocalPassword').value.trim();
+            selectedGraph = document.getElementById('loadGraph').value;
+        
+            const selectedGraphConfig = graphDomains.find(graph => graph.domain === selectedGraph);
+            if (!selectedGraphConfig) {
+                document.getElementById('errorBox').textContent = 'Error: Invalid graph selected.';
+                document.getElementById('errorBox').style.display = 'block';
+                return;
+            }
+        
+            if (!fileInput.files.length || !localPassword) {
+                document.getElementById('errorBox').textContent = 'Error: Please select an XML file and enter a local password.';
+                document.getElementById('errorBox').style.display = 'block';
+                return;
+            }
+        
+            const file = fileInput.files[0];
+            const reader = new FileReader();
+            reader.onload = async function(e) {
+                const xmlText = e.target.result;
+                const parser = new DOMParser();
+                const xmlDoc = parser.parseFromString(xmlText, 'text/xml');
+        
+                if (xmlDoc.getElementsByTagName('parsererror').length > 0) {
+                    document.getElementById('errorBox').textContent = 'Error: XML parsing failed.';
+                    document.getElementById('errorBox').style.display = 'block';
+                    return;
+                }
+        
+                const walletName = xmlDoc.getElementsByTagName('wallet_name')[0]?.textContent.trim();
+                const publicKeyB58 = xmlDoc.getElementsByTagName('public_key_b58_compressed')[0]?.textContent.trim();
+                const privateKeyAesB64 = xmlDoc.getElementsByTagName('private_key_aes_b64')[0]?.textContent.trim().replace(/\s+/g, '');
+                const walletAddress = xmlDoc.getElementsByTagName('wallet_address')[0]?.textContent.trim();
+        
+                if (!walletName || !publicKeyB58 || !privateKeyAesB64 || !walletAddress) {
+                    document.getElementById('errorBox').textContent = 'Error: Invalid XML file format.';
+                    document.getElementById('errorBox').style.display = 'block';
+                    return;
+                }
+        
+                const keyComponents = `${walletName}~${localPassword}~${walletAddress}`;
+                const myLocalKey = await sha256(keyComponents);
+                let privateKey;
+                try {
+                    privateKey = await aesDecryptWithCustomPadding(privateKeyAesB64, myLocalKey);
+                } catch (err) {
+                    document.getElementById('errorBox').textContent = `Error: Decryption failed. ${err.message}`;
+                    document.getElementById('errorBox').style.display = 'block';
+                    return;
+                }
+        
+                const ec = new elliptic.ec('p256');
+                currentKeyPair = ec.keyFromPrivate(privateKey, 'hex');
+                const publicKey = currentKeyPair.getPublic();
+                const xHex = publicKey.getX().toString('hex').padStart(64, '0');
+                const yHex = publicKey.getY().toString('hex').padStart(64, '0');
+                const yBN = publicKey.getY();
+                const suffix = yBN.modn(2) === 0 ? '2' : '1';
+                currentCompressedKey = `${xHex}*${suffix}`;
+                currentPublicKeyB58 = publicKeyB58;
+                currentWalletAddress = walletAddress;
+                currentWalletName = walletName;
+        
+                const myWalletButton = document.getElementById('myWalletButton');
+                myWalletButton.textContent = walletName;
+                myWalletButton.classList.add('wallet-loaded');
+        
+                document.getElementById('graphInput').value = selectedGraph;
+				populateTokenDropdowns(selectedGraph);
+				populateTokenDropdownsSign(selectedGraph,selectedGraph);
+        
+                const output = [
+                    `Step 1 - Loaded Wallet Name:\n${walletName}\n`,
+                    `Step 2 - Extracted Public Key (Base58 Compressed):\n${publicKeyB58}\n`,
+                    `Step 3 - Extracted Wallet Address:\n${walletAddress}\n`,
+                    `Step 4 - Key Components (pre-SHA-256):\n${keyComponents}\n`,
+                    `Step 5 - Local Key (SHA-256):\n${myLocalKey}\n`,
+                    `Step 6 - Encrypted Private Key (Base64):\n${privateKeyAesB64}\n`,
+                    `Step 7 - Decrypted Private Key (hex):\n${privateKey}\n`,
+                    `Step 8 - Status:\nWallet loaded successfully!`
+                ].join('\n');
+        
+                document.getElementById('loadWalletResult').textContent = output;
+                document.getElementById('loadWalletSuccess').textContent = `Wallet "${walletName}" loaded successfully!`;
+                document.getElementById('errorBox').style.display = 'none';
+                document.getElementById('loadWalletSuccess').style.display = 'block';
+                if (document.getElementById('detailDataFlowToggle').checked) {
+                    document.getElementById('loadWalletResult').style.display = 'block';
+                }
+                disableLoadWalletForm();
+                document.getElementById('closeWalletContainer').style.display = 'block';
+        
+                setActiveButton('myWalletButton');
+                populateTransactionGraphDropdown();
+            };
+            reader.readAsText(file, 'UTF-8');
+        }
+
+        // Show Transaction Input
+        function showTransactionInput() {
+            const elementsToHide = [
+                'loadWalletForm', 'receiveWallet', 
+                'loadWalletResult', 'loadWalletSuccess', 
+                'transactionResult', 'transactionBroadcast', 'errorBox'
+            ];
+            elementsToHide.forEach(id => document.getElementById(id).style.display = 'none');
+            
+            document.getElementById('pasteError').textContent = '';
+            
+            if (!currentWalletAddress) {
+                document.getElementById('errorBox').textContent = 'Error: No wallet loaded. Load a wallet first.';
+                document.getElementById('errorBox').style.display = 'block';
+            } else {
+                document.getElementById('transactionInput').style.display = 'block';
+				document.getElementById('graphLoginSign').value = selectedGraph;
+				document.getElementById('graphLoginSign').disabled = true;
+                populateTransactionGraphDropdown();
+            }
+        
+            setActiveButton('signButton');
+        }
+    
+        // Paste to target address
+        async function pasteToTargetAddress() {
+            document.getElementById('pasteError').textContent = '';
+            try {
+                let text = await navigator.clipboard.readText();
+                text = text.trim();
+                console.log('Raw clipboard text:', text);
+                if (text.startsWith('tallybox~')) {
+                    const parts = text.split('~');
+                    console.log('PoS parts:', parts);
+                    const fields = {};
+                    let startIndex = 0;
+                    // Check for new format with tallybox:parcel_of_pos
+                    if (parts.length > 1 && parts[1] === 'parcel_of_pos') {
+                        fields['tallybox'] = 'parcel_of_pos';
+                        startIndex = 2; // Skip tallybox~parcel_of_pos
+                    } else {
+                        // Old format: treat tallybox as prefix, start from next key
+                        startIndex = 0;
+                    }
+                    // Build key-value pairs
+                    for (let i = startIndex; i < parts.length - 1; i += 2) {
+                        fields[parts[i]] = parts[i + 1] || '';
+                    }
+                    // Handle odd length by including last key if unpaired
+                    if ((parts.length - startIndex) % 2 !== 0 && parts.length > startIndex) {
+                        fields[parts[parts.length - 1]] = '';
+                    }
+                    console.log('Parsed fields:', fields);
+                    // Validate graph_to
+                    if (fields['graph_to']) {
+                        document.getElementById('graphInput').value = fields['graph_to'];
+						populateTokenDropdownsSign(selectedGraph, fields['graph_to']);
+	                } else {
+                        document.getElementById('pasteError').textContent = 'Point of Sale parcel missing graph_to';
+                        return;
+                    }
+                    // Validate wallet_to
+                    if (fields['wallet_to']) {
+                        const { isValid, error } = walletQc(fields['wallet_to']);
+                        if (!isValid) {
+                            document.getElementById('pasteError').textContent = `Invalid wallet address: ${error}`;
+                            return;
+                        }
+                        document.getElementById('targetAddress').value = fields['wallet_to'];
+                    } else {
+                        document.getElementById('pasteError').textContent = 'Point of Sale parcel missing wallet_to';
+                        return;
+                    }
+					// Handle order_currency dynamically based on selected graph
+					if (fields['order_currency']) {
+						// Check if this token exists in the current common list
+						const commonTokens = getTokensForGraph(selectedGraph).filter(t => 
+							getTokensForGraph(fields['graph_to']).includes(t)
+						);
+						
+						if (commonTokens.includes(fields['order_currency'])) {
+							document.getElementById('tokenSelect').value = fields['order_currency'];
+						} else {
+							document.getElementById('pasteError').textContent = 
+								`Token "${fields['order_currency']}" not available between these graphs`;
+						}
+					}
+                    if (fields['order_amount']) {
+                        const amount = Number(fields['order_amount']);
+                        if (!isNaN(amount) && amount >= 0) {
+                            document.getElementById('tokenAmount').value = formatDecimal(amount);
+                        }
+                    }
+                    if (fields['order_id']) {
+                        document.getElementById('orderId').value = fields['order_id'];
+                    }
+                } else {
+                    const { isValid, error } = walletQc(text);
+                    if (isValid) {
+                        document.getElementById('targetAddress').value = text;
+                    } else {
+                        document.getElementById('pasteError').textContent = 'Invalid wallet address';
+                    }
+                }
+            } catch (err) {
+                console.error(`Failed to read clipboard: ${err}`);
+                document.getElementById('pasteError').textContent = 'Failed to read clipboard';
+            }
+        }
+    
+
+		// Sign transaction
+		async function signTransaction() {
+		
+			// hide previous signing attempts..
+			document.getElementById('transactionBroadcast').style.display = 'none';
+
+			if (!currentKeyPair || !currentWalletAddress) {
+				document.getElementById('errorBox').textContent = 'Error: No wallet loaded. Load a wallet first.';
+				document.getElementById('errorBox').style.display = 'block';
+				document.getElementById('transactionResult').style.display = 'none';
+				document.getElementById('transactionBroadcast').style.display = 'none';
+				return;
+			}
+		
+			const targetAddress = document.getElementById('targetAddress').value.trim();
+			const token = document.getElementById('tokenSelect').value;
+			const amountInput = document.getElementById('tokenAmount').value.trim();
+			const amount = formatDecimal(amountInput);
+			const graph_from = document.getElementById('graphLoginSign').value;
+			const graph_to = document.getElementById('graphInput').value;
+			const orderId = document.getElementById('orderId').value.trim() || '';
+			const utcUnix = Math.floor(Date.now() / 1000).toString();
+		
+			// Update based on selected graph
+			const selectedGraphConfig = graphDomains.find(g => g.domain === graph_to);
+			if (!selectedGraphConfig) {
+				document.getElementById('errorBox').textContent = 'Error: Invalid graph selected.';
+				document.getElementById('errorBox').style.display = 'block';
+				document.getElementById('transactionResult').style.display = 'none';
+				document.getElementById('transactionBroadcast').style.display = 'none';
+				return;
+			}
+		
+			if (!targetAddress || !amountInput || isNaN(amountInput) || Number(amountInput) < 0) {
+				document.getElementById('errorBox').textContent = 'Error: Invalid input. Ensure Target Address and Amount are filled correctly.';
+				document.getElementById('errorBox').style.display = 'block';
+				document.getElementById('transactionResult').style.display = 'none';
+				document.getElementById('transactionBroadcast').style.display = 'none';
+				return;
+			}
+		
+			const sourceWalletCheck = walletQc(currentWalletAddress);
+			if (!sourceWalletCheck.isValid) {
+				document.getElementById('errorBox').textContent = `Error: Invalid source wallet address format. ${sourceWalletCheck.error}`;
+				document.getElementById('errorBox').style.display = 'block';
+				document.getElementById('transactionResult').style.display = 'none';
+				document.getElementById('transactionBroadcast').style.display = 'none';
+				return;
+			}
+		
+			const targetWalletCheck = walletQc(targetAddress);
+			if (!targetWalletCheck.isValid) {
+				document.getElementById('errorBox').textContent = `Error: Invalid target wallet address format. ${targetWalletCheck.error}`;
+				document.getElementById('errorBox').style.display = 'block';
+				document.getElementById('transactionResult').style.display = 'none';
+				document.getElementById('transactionBroadcast').style.display = 'none';
+				return;
+			}
+		
+			// 2. Token Selection
+			if (token === 'null' || token === '') {
+				document.getElementById('errorBox').textContent = 'Error: Please select a valid Token.';
+				document.getElementById('errorBox').style.display = 'block';
+				return;
+			}
+		
+			// Check if it's showing "No common tokens"
+			if (tokenSelect.options[tokenSelect.selectedIndex] && 
+				tokenSelect.options[tokenSelect.selectedIndex].textContent.includes("No common tokens")) {
+				document.getElementById('errorBox').textContent = 'Error: No common tokens available between the selected graphs.';
+				document.getElementById('errorBox').style.display = 'block';
+				return;
+			}
+
+			// 3. Amount
+			if (!amountInput) {
+				document.getElementById('errorBox').textContent = 'Error: Amount is required.';
+				document.getElementById('errorBox').style.display = 'block';
+				return;
+			}
+		
+			const amountNum = Number(amountInput);
+			if (isNaN(amountNum) || amountNum <= 0) {
+				document.getElementById('errorBox').textContent = 'Error: Amount must be greater than zero.';
+				document.getElementById('errorBox').style.display = 'block';
+				return;
+			}
+
+			const transactionData = `${graph_from}~${graph_to}~${currentWalletAddress}~${targetAddress}~${token}~${amount}~${orderId}~${utcUnix}`;
+			const msgHash = await sha256(transactionData);
+			const ec = new elliptic.ec('p256');
+			const signature = currentKeyPair.sign(hexToBytes(msgHash));
+			const sigDER = signature.toDER('hex');
+			const sigBase64 = btoa(String.fromCharCode(...hexToBytes(sigDER)));
+		
+			// Create raw transaction (unencoded) for offline use
+			const rawTransaction = [
+				'tallybox', 'parcel_of_transaction',
+				'graph_from', graph_from,
+				'graph_to', graph_to,
+				'wallet_from', currentWalletAddress,
+				'wallet_to', targetAddress,
+				'order_currency', token,
+				'order_amount', amount,
+				'order_id', orderId,
+				'order_utc_unix', utcUnix,
+				'the_sign', sigBase64,
+				'publicKey_xy_compressed', currentPublicKeyB58
+			].join('~');
+		
+			const output = [
+				`Step 1 - Transaction Data:\n${transactionData}\n`,
+				`Step 2 - SHA-256 Hash:\n${msgHash}\n`,
+				`Step 3 - Signature (Base64):\n${sigBase64}\n`,
+				`Step 4 - Raw Transaction (Offline):\n${rawTransaction}\n`,
+			].join('\n');
+		
+			document.getElementById('transactionResult').textContent = output;
+			const broadcastDiv = document.getElementById('transactionBroadcast');
+			broadcastDiv.innerHTML = 'Signed Transaction (offline):<br><div id="transactionQR"></div><br>' +
+									'<div class="transaction-line">' +
+									'<span class="transaction-string">' + rawTransaction + '</span>' +
+									`<button id="transactionCopyButton" class="copy-button" onclick="copyToClipboard('${rawTransaction}', 'transactionCopyButton')">Copy</button>` +
+									'</div>';
+			new QRCode(document.getElementById('transactionQR'), {
+				text: rawTransaction,
+				width: 300,
+				height: 300,
+				colorDark: '#000000',
+				colorLight: '#ffffff',
+				correctLevel: QRCode.CorrectLevel.H
+			});
+			document.getElementById('errorBox').style.display = 'none';
+			if (document.getElementById('detailDataFlowToggle').checked) {
+				document.getElementById('transactionResult').style.display = 'block';
+			}
+			document.getElementById('transactionBroadcast').style.display = 'block';
+			document.getElementById('transactionBroadcast').dataset.rawTransaction = rawTransaction;
+		}
+		
+		function populateTransactionGraphDropdown() {
+			const graphInputSelect = document.getElementById('graphInput');
+			graphInputSelect.innerHTML = '';
+			
+			graphDomains.forEach(graph => {
+				const option = document.createElement('option');
+				option.value = graph.domain;
+				option.textContent = graph.domain;
+				if (graph.domain === selectedGraph) option.selected = true;
+				graphInputSelect.appendChild(option);
+			});
+			
+			populateTokenDropdownsSign(selectedGraph,selectedGraph);
+		}
+
+		function populateGraphDropdown() {
+			const loadGraphSelect = document.getElementById('loadGraph');
+			loadGraphSelect.innerHTML = '';
+			
+			graphDomains.forEach(graph => {
+				const option = document.createElement('option');
+				option.value = graph.domain;
+				option.textContent = graph.domain;
+				if (graph.domain === selectedGraph) option.selected = true;
+				loadGraphSelect.appendChild(option);
+			});
+			
+			populateTokenDropdowns(selectedGraph);
+		}
+        
+		// Initialize dropdown on page load
+		document.addEventListener('DOMContentLoaded', () => {
+			populateGraphDropdown();
+			setActiveButton('myWalletButton');
+		
+			// Dynamic token update when graph changes
+			const loadGraphSelect = document.getElementById('loadGraph');
+			const graphInputSelect = document.getElementById('graphInput');
+		
+			loadGraphSelect.addEventListener('change', function() {
+				selectedGraph = this.value;
+				populateTokenDropdowns(selectedGraph);
+			});
+		
+			graphInputSelect.addEventListener('change', function() {
+				const graphFrom = document.getElementById('graphLoginSign').value;
+				const graphTo = this.value;
+				populateTokenDropdownsSign(graphFrom, graphTo);
+			});
+		});
+
+		// Clipboard utility
+		function copyToClipboard(text, buttonId) {
+			const button = document.getElementById(buttonId);
+			const isCopied = button.getAttribute('data-copied') === 'true';
+			navigator.clipboard.writeText(text)
+				.then(() => {
+					button.textContent = isCopied ? 'Copy' : 'Copied..';
+					button.setAttribute('data-copied', isCopied ? 'false' : 'true');
+				})
+				.catch(err => {
+					console.error(`Failed to copy: ${err}`);
+				});
+		}
+
+		// Initialize with "My Wallet" as active
+		document.addEventListener('DOMContentLoaded', () => {
+			setActiveButton('myWalletButton');
+		});
+	</script>
+
+</body>
+</html>

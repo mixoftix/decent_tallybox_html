@@ -1,0 +1,464 @@
+<!--
+Decent TallyBox (Wallet) Provisioning Script
+Version: 2.932 (MVP)
+Updated: 2026-06-19
+
+This script provisions a Tallybox wallet (https://wallet.mixoftix.net) for secure management of
+tokens on a DAG network. It both generates and recovers a private-public key pair of ecc secp256r1,
+derives a wallet address, and stores the wallet data in an XML file with AES-256-CBC encrypted
+private keys. Features include RFC 6979-compliant ECDSA signatures, key pair verification, and
+Base58-encoded wallet addresses.
+
+Licensed under the GNU General Public License v3 (GPL-3), this software is open-source, ensuring
+freedom to use, modify, and distribute. Derivative works must also be open-source under GPL-3,
+and source code must be provided with distributions.
+
+MixofTix Was Here!
+by shahiN Noursalehi
+-->
+
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Decent TallyBox - Wallet Creation</title>
+    <meta name="description" content="a tool for curious minds">
+    <meta name="author" content="shahiN Noursalehi">
+    <link rel="stylesheet" href="tallybox_wallet_offline/tallybox_wallet.css">
+</head>
+<body class="dark-mode">
+    <header>
+        <h1>Decent Tallybox</h1>
+        <p>(Wallet Creation)</p>
+
+        <label>
+            <input type="checkbox" id="darkModeToggle" checked onchange="toggleDarkMode()"> Dark Mode
+        </label>
+		<br>
+		<label>
+			<input type="checkbox" id="detailDataFlowToggle" onchange="toggleDetailDataFlow()"> Detail Data Flow
+		</label>
+    </header>
+
+    <div class="button-container">
+        <button id="newWalletBtn" onclick="showNewWalletOptions()">New Wallet</button>
+    </div>
+
+    <div id="workflowContainer">
+        <!-- New Wallet Options -->
+        <div id="newWalletOptions" class="button-container" style="display: none;">
+            <button id="generateBtn" onclick="generateKeyPair()">Generate Key-Pair</button>
+            <button id="recoverBtn" onclick="showReloadInput()">Recover Key-Pair</button>
+        </div>
+
+        <!-- Generate Key-Pair Result and Generate Wallet Button -->
+        <div id="keyResult" class="result-box" style="display: none;"></div>
+        <button id="walletButtonGenerate" onclick="generateWallet()" style="display: none;">Generate Wallet</button>
+
+        <!-- Recover Key-Pair Input -->
+        <div id="reloadInput" class="input-container" style="display: none;">
+            <div>
+                <label for="privateKeyInput">Private Key:</label>
+                <input type="text" id="privateKeyInput" placeholder="Enter your private key (hex)">
+            </div>
+            <button id="applyBtn" onclick="reloadKeyPair()">Apply</button>
+        </div>
+
+        <!-- Recover Result and Generate Wallet Button -->
+        <div id="reloadResult" class="result-box" style="display: none;"></div>
+        <button id="walletButtonRecover" onclick="generateWallet()" style="display: none;">Generate Wallet</button>
+
+        <!-- Wallet Generation Result and QC -->
+        <div id="walletResult" class="result-box" style="display: none;"></div>
+        <button id="qcButton" onclick="walletQC()" style="display: none;">Wallet Q.C.</button>
+        <div id="qcResult" class="result-box" style="display: none;"></div>
+
+        <!-- Provisioning Input -->
+        <div id="provisioningInput" class="input-container" style="display: none;">
+            <div>
+                <label for="walletName">Wallet Name:</label>
+                <input type="text" id="walletName" placeholder="Enter wallet name">
+            </div>
+            <div>
+                <label for="localPassword">Local Password:</label>
+                <input type="password" id="localPassword" placeholder="Enter local password">
+            </div>
+            <div>
+                <label for="localPasswordRetype">Retype Password:</label>
+                <input type="password" id="localPasswordRetype" placeholder="Retype local password">
+            </div>
+            <button id="provisionBtn" onclick="provisionWallet()">Wallet Provisioning</button>
+        </div>
+
+        <!-- Additional Result Boxes -->
+        <div id="encryptionResult" class="result-box" style="display: none;"></div>
+        <div id="provisioningResult" class="provisioning-box" style="display: none;"></div>
+        <div id="privateKeyBox" class="warning-box" style="display: none;"></div>
+        <div id="walletAddressBox" class="wallet-box" style="display: none;"></div>
+        <div id="errorBox" class="error-box" style="display: none;"></div>
+    </div>
+
+    <footer>by shahiN Noursalehi <br> With special thanks to Grok, for all credit and support.</footer>
+
+    <!-- External scripts -->
+    <script src="tallybox_wallet_offline/elliptic.min.js"></script>
+    <script src="tallybox_wallet_offline/md5.js"></script>
+    <script src="tallybox_wallet_offline/crypto-js.min.js"></script>
+    <script src="tallybox_wallet_offline/tallybox_wallet_inc.js"></script>
+    <!-- 
+        Note: The following general-purpose functions are defined in tallybox_wallet_inc.js:
+        - encodeBase58
+        - hexToBytes
+        - bytesToHex
+        - sha256
+        - modPow
+        - generateRandomString
+        - aesEncryptWithCustomPadding
+        - aesDecryptWithCustomPadding
+    -->
+    <script>
+        // Theme toggling
+        function toggleDarkMode() {
+            document.body.classList.toggle('dark-mode');
+            document.body.classList.toggle('light-mode');
+        }
+
+        // Detail Data Flow toggling
+        function toggleDetailDataFlow() {
+            const isChecked = document.getElementById('detailDataFlowToggle').checked;
+            const resultBoxes = [
+                'keyResult', 'reloadResult', 'walletResult', 'qcResult', 'encryptionResult'
+            ];
+            resultBoxes.forEach(id => {
+                const element = document.getElementById(id);
+                if (isChecked) {
+                    element.style.display = element.dataset.wasVisible === 'true' ? 'block' : 'none';
+                } else {
+                    element.dataset.wasVisible = (element.style.display === 'block').toString();
+                    element.style.display = 'none';
+                }
+            });
+        }
+
+        // Helper function to show result box based on Detail Data Flow state
+        function showResultBox(id) {
+            const element = document.getElementById(id);
+            const isDetailDataFlowChecked = document.getElementById('detailDataFlowToggle').checked;
+            element.style.display = isDetailDataFlowChecked ? 'block' : 'none';
+            if (isDetailDataFlowChecked) {
+                element.dataset.wasVisible = 'true';
+            }
+        }
+
+        // Global wallet state
+        let currentKeyPair = null;
+        let currentCompressedKey = '';
+        let currentPublicKeyB58 = '';
+        let currentWalletAddress = '';
+
+        // UI navigation and reset
+        function showNewWalletOptions() {
+            const elementsToHide = [
+                'reloadInput', 'keyResult', 'reloadResult', 'walletButtonGenerate', 'walletButtonRecover',
+                'walletResult', 'qcButton', 'qcResult', 'provisioningInput', 'encryptionResult',
+                'provisioningResult', 'privateKeyBox', 'walletAddressBox', 'errorBox'
+            ];
+            elementsToHide.forEach(id => document.getElementById(id).style.display = 'none');
+            document.getElementById('newWalletOptions').style.display = 'block';
+
+            // Re-enable all buttons and the Detail Data Flow checkbox
+            const buttonsToEnable = [
+                'generateBtn', 'recoverBtn', 'applyBtn', 'walletButtonGenerate', 
+                'walletButtonRecover', 'qcButton', 'provisionBtn', 'detailDataFlowToggle'
+            ];
+            buttonsToEnable.forEach(id => {
+                const btn = document.getElementById(id);
+                if (btn) btn.disabled = false;
+            });
+        }
+
+        // Key pair generation
+        function generateKeyPair() {
+            const ec = new elliptic.ec('p256');
+            currentKeyPair = ec.genKeyPair();
+            const privateKey = currentKeyPair.getPrivate('hex');
+            const publicKey = currentKeyPair.getPublic();
+            const xHex = publicKey.getX().toString('hex').padStart(64, '0');
+            const yHex = publicKey.getY().toString('hex').padStart(64, '0');
+            const yBN = publicKey.getY();
+            const suffix = yBN.modn(2) === 0 ? '2' : '1';
+            currentCompressedKey = `${xHex}*${suffix}`;
+            currentPublicKeyB58 = `${encodeBase58(BigInt(`0x${xHex}`))}*${suffix}`;
+
+            const output = [
+                `Step 1 - Generated Private Key:\n${privateKey}\n`,
+                `Step 2 - Public Key (Uncompressed):\nX: ${xHex}\nY: ${yHex}\n`,
+                `Step 3 - Public Key (Compressed):\n${currentCompressedKey}\n`,
+                `Step 4 - Base58 Compressed Public Key:\n${currentPublicKeyB58}`
+            ].join('\n');
+
+            document.getElementById('keyResult').textContent = output;
+            showResultBox('keyResult');
+            document.getElementById('walletButtonGenerate').style.display = 'block';
+            document.getElementById('generateBtn').disabled = true;
+            document.getElementById('recoverBtn').disabled = true;
+            document.getElementById('detailDataFlowToggle').disabled = true;
+        }
+
+        // Wallet address generation
+        async function generateWallet() {
+            const [xHex, suffix] = currentCompressedKey.split('*');
+            const publicKeyB58 = currentPublicKeyB58;
+            const myAnonymousId = await sha256(publicKeyB58);
+            // const strWalletRaw = `0${myAnonymousId}`;
+            const strValueBigInt = BigInt(`0x${myAnonymousId}`);
+            const strValueBase58 = encodeBase58(strValueBigInt);
+            const walletMd5 = md5(strValueBase58);
+            const walletChecksum = `boxB${walletMd5.slice(0, 11)}`;
+            currentWalletAddress = walletChecksum + strValueBase58;
+
+            const output = [
+                `Step 1 - Base58 Compressed Public Key:\n${publicKeyB58}\n`,
+                `Step 2 - SHA-256 Hash:\n${myAnonymousId}\n`,
+                `Step 3 - Raw Wallet Bigint:\n${strValueBigInt}\n`,
+                `Step 4 - Base58 Encoded:\n${strValueBase58}\n`,
+                `Step 5 - MD5 Hash:\n${walletMd5}\n`,
+                `Step 6 - Checksum:\n${walletChecksum}\n`,
+                `Step 7 - Final Wallet Address:\n${currentWalletAddress}`
+            ].join('\n');
+
+            document.getElementById('walletResult').textContent = output;
+            showResultBox('walletResult');
+            document.getElementById('qcButton').style.display = 'block';
+            document.getElementById('walletButtonGenerate').disabled = true;
+            document.getElementById('walletButtonRecover').disabled = true;
+        }
+
+        // Secp256r1 curve parameters
+        const P = BigInt('0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF');
+        const A = BigInt('0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFC');
+        const B = BigInt('0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B');
+
+        // Decompress secp256r1 public key
+        function decompressSecp256r1(compressedKey) {
+            const [xHex, suffix] = compressedKey.split('*');
+            const isYEven = suffix === '1'; // *1 = odd, *2 = even
+            const x = BigInt(`0x${xHex}`);
+            const ySquared = (modPow(x, 3n, P) + A * x + B) % P;
+            const y = modPow(ySquared, (P + 1n) / 4n, P);
+            const yIsEven = y % 2n === 0n;
+            const finalY = yIsEven === isYEven ? P - y : y;
+            return `${xHex.padStart(64, '0')}*${finalY.toString(16).padStart(64, '0')}`;
+        }
+
+        // Clipboard utility
+        function copyToClipboard(text) {
+            navigator.clipboard.writeText(text)
+                .then(() => alert('Copied to clipboard!'))
+                .catch(err => alert(`Failed to copy: ${err}`));
+        }
+
+        // Wallet quality control
+        async function walletQC() {
+            if (!currentKeyPair) {
+                document.getElementById('qcResult').textContent = 'Error: No key pair available.';
+                showResultBox('qcResult');
+                return;
+            }
+
+            const ec = new elliptic.ec('p256');
+            const message = 'TallyBox, a tool for curious minds..';
+            const msgHash = await sha256(message);
+            const signature = currentKeyPair.sign(hexToBytes(msgHash));
+            const sigDER = signature.toDER('hex');
+            const sigBase64 = btoa(String.fromCharCode(...hexToBytes(sigDER)));
+            const decompressedKey = decompressSecp256r1(currentCompressedKey);
+            const [xHex, yHex] = decompressedKey.split('*');
+            const publicKey = ec.keyFromPublic({ x: xHex, y: yHex }, 'hex');
+            const isValid = publicKey.verify(hexToBytes(msgHash), signature);
+
+            const output = [
+                `Step 1 - Message Signed:\n${message}\n`,
+                `Step 2 - Signature (Base64):\n${sigBase64}\n`,
+                `Step 3 - Base58 Compressed Public Key:\n${currentPublicKeyB58}\n`,
+                `Step 4 - Decompressed Public Key (x*y):\n${decompressedKey}\n`,
+                `Step 5 - Signature Verification Result:\n${isValid ? 'Valid' : 'Invalid'}`
+            ].join('\n');
+
+            document.getElementById('qcResult').textContent = output;
+            showResultBox('qcResult');
+            if (isValid) {
+                document.getElementById('provisioningInput').style.display = 'block';
+            }
+            document.getElementById('qcButton').disabled = true;
+        }
+
+        // Recover key pair UI
+        function showReloadInput() {
+            document.getElementById('reloadInput').style.display = 'block';
+            document.getElementById('generateBtn').disabled = true;
+            document.getElementById('recoverBtn').disabled = true;
+            document.getElementById('detailDataFlowToggle').disabled = true;
+        }
+
+        // Recover key pair logic
+        function reloadKeyPair() {
+            const privateKeyInput = document.getElementById('privateKeyInput').value.trim();
+            if (!/^[0-9a-fA-F]{64}$/.test(privateKeyInput)) {
+                document.getElementById('errorBox').textContent = 'Error: Invalid private key format. Must be 64 hex characters.';
+                document.getElementById('errorBox').style.display = 'block';
+                document.getElementById('reloadResult').style.display = 'none';
+                document.getElementById('walletButtonRecover').style.display = 'none';
+                return;
+            }
+
+            const ec = new elliptic.ec('p256');
+            currentKeyPair = ec.keyFromPrivate(privateKeyInput, 'hex');
+            const publicKey = currentKeyPair.getPublic();
+            const xHex = publicKey.getX().toString('hex').padStart(64, '0');
+            const yHex = publicKey.getY().toString('hex').padStart(64, '0');
+            const yBN = publicKey.getY();
+            const suffix = yBN.modn(2) === 0 ? '2' : '1';
+            currentCompressedKey = `${xHex}*${suffix}`;
+            currentPublicKeyB58 = `${encodeBase58(BigInt(`0x${xHex}`))}*${suffix}`;
+
+            const output = [
+                `Step 1 - Imported Private Key:\n${privateKeyInput}\n`,
+                `Step 2 - Recovered Public Key (Uncompressed):\nX: ${xHex}\nY: ${yHex}\n`,
+                `Step 3 - Recovered Public Key (Compressed):\n${currentCompressedKey}\n`,
+                `Step 4 - Base58 Compressed Public Key:\n${currentPublicKeyB58}`
+            ].join('\n');
+
+            document.getElementById('reloadResult').textContent = output;
+            showResultBox('reloadResult');
+            document.getElementById('walletButtonRecover').style.display = 'block';
+            document.getElementById('applyBtn').disabled = true;
+        }
+
+        // XML download utility
+        function downloadXML(filename, text) {
+            const blob = new Blob([text], { type: 'text/xml' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+
+        // Wallet provisioning
+        async function provisionWallet() {
+            const walletName = document.getElementById('walletName').value.trim();
+            const localPassword = document.getElementById('localPassword').value;
+            const localPasswordRetype = document.getElementById('localPasswordRetype').value;
+
+            if (!walletName || !localPassword || !localPasswordRetype) {
+                document.getElementById('errorBox').textContent = 'Error: All fields are required.';
+                document.getElementById('errorBox').style.display = 'block';
+                document.getElementById('provisioningResult').style.display = 'none';
+                return;
+            }
+
+            if (localPassword !== localPasswordRetype) {
+                document.getElementById('errorBox').textContent = 'Error: Passwords do not match.';
+                document.getElementById('errorBox').style.display = 'block';
+                document.getElementById('provisioningResult').style.display = 'none';
+                return;
+            }
+
+            const privateKey = currentKeyPair.getPrivate('hex');
+            const keyComponents = `${walletName}~${localPassword}~${currentWalletAddress}`;
+            let myLocalKey, aesPrivateKeyB64, decryptedPrivateKey;
+
+            try {
+                myLocalKey = await sha256(keyComponents);
+                console.log("Key components:", keyComponents);
+                console.log("Local key (SHA-256):", myLocalKey);
+
+                aesPrivateKeyB64 = await aesEncryptWithCustomPadding(privateKey, myLocalKey);
+                if (!/^[A-Za-z0-9+/=]+$/.test(aesPrivateKeyB64)) {
+                    throw new Error("Invalid Base64 output from encryption");
+                }
+                console.log("Encrypted private key (Base64):", aesPrivateKeyB64);
+
+                decryptedPrivateKey = await aesDecryptWithCustomPadding(aesPrivateKeyB64, myLocalKey);
+                console.log("Decrypted private key (hex):", decryptedPrivateKey);
+            } catch (e) {
+                console.error("Encryption/decryption error:", e);
+                document.getElementById('errorBox').textContent = `Error: Failed to process wallet. ${e.message}`;
+                document.getElementById('errorBox').style.display = 'block';
+                document.getElementById('provisioningResult').style.display = 'none';
+                document.getElementById('encryptionResult').style.display = 'none';
+                return;
+            }
+
+            const isVerified = decryptedPrivateKey === privateKey;
+
+            const encryptionOutput = [
+                `AES Encryption/Decryption Verification:\n`,
+                `Step 1 - Original Private Key (hex):\n${privateKey}\n`,
+                `Step 2 - Key Components (pre-SHA-256):\n${keyComponents}\n`,
+                `Step 3 - Local Key (SHA-256):\n${myLocalKey}\n`,
+                `Step 4 - Encrypted Private Key (Base64):\n${aesPrivateKeyB64}\n`,
+                `Step 5 - Decrypted Private Key (hex):\n${decryptedPrivateKey}\n`,
+                `Step 6 - Verification Result:\n${isVerified ? 'Verified' : 'Failed'}`
+            ].join('\n');
+
+            document.getElementById('encryptionResult').textContent = encryptionOutput;
+            showResultBox('encryptionResult');
+
+            if (!isVerified) {
+                document.getElementById('errorBox').textContent = 'Error: Encryption verification failed.';
+                document.getElementById('errorBox').style.display = 'block';
+                document.getElementById('provisioningResult').style.display = 'none';
+                return;
+            }
+
+            const xmlData = [
+                `<tallybox_wallet>`,
+                `    <wallet_name>${walletName}</wallet_name>`,
+                `    <wallet_address>${currentWalletAddress}</wallet_address>`,
+                `    <public_key_b58_compressed>${currentPublicKeyB58}</public_key_b58_compressed>`,
+                `    <private_key_aes_b64>${aesPrivateKeyB64}</private_key_aes_b64>`,
+                `    <tech_info>https://mailarchive.ietf.org/arch/msg/ideas/VEzD4RXKlCFIUftYIrrEdMFgoW0/</tech_info>`,
+                `</tallybox_wallet>`
+            ].join('\n\n');
+
+            const provisioningOutput = [
+                `Wallet Provisioning Data (XML):\n`,
+                `<textarea readonly>${xmlData}</textarea>\n`,
+                `NOTES:\n- Save this XML data manually in a text file named "${walletName}.xml",\n  or click <a href="#" onclick="downloadXML('${walletName}.xml', \`${xmlData}\`); return false;">here</a> to download it.\n- Store it securely offline to protect your wallet.\n- Use this file and your local password to reload your wallet later in the Load Wallet page.`
+            ].join('\n');
+
+            document.getElementById('provisioningResult').innerHTML = provisioningOutput;
+            document.getElementById('provisioningResult').style.display = 'block';
+
+            const privateKeyRows = privateKey.match(/.{1,8}/g).join('\n');
+            const localPasswordRows = localPassword.match(/.{1,8}/g)?.join('\n') || localPassword;
+            const privateKeyOutput = [
+                `Your Private Key:\n`,
+                `<div class="private-key-box">${privateKeyRows}</div>\n`,
+                `Your Local Password:\n`,
+                `<div class="private-key-box">${localPasswordRows}</div>\n`,
+                `WARNING: These are your PRIVATE KEY and LOCAL PASSWORD!\n- Save them securely on paper or an offline medium.\n- Do NOT share them with anyone.\n- Losing your private key means losing access to your wallet.\n- With your local password and the XML file, you can recover this wallet or old wallets if their XML still exists.\n- Keep them offline to prevent hacking or theft.`
+            ].join('\n');
+
+            document.getElementById('privateKeyBox').innerHTML = privateKeyOutput;
+            document.getElementById('privateKeyBox').style.display = 'block';
+
+            const walletAddressOutput = [
+                `Your Wallet Address:\n`,
+                `<div class="address-line">${currentWalletAddress}`,
+                `<button class="copy-button" onclick="copyToClipboard('${currentWalletAddress}')">Copy to Clipboard</button></div>\n`,
+                `INFO: This is your Tallybox Wallet Address!\n- Share it with other Tallybox users to receive funds.\n- It’s safe to share publicly within the ecosystem.\n- Verify it with recipients to ensure accuracy.`
+            ].join('\n');
+
+            document.getElementById('walletAddressBox').innerHTML = walletAddressOutput;
+            document.getElementById('walletAddressBox').style.display = 'block';
+            document.getElementById('errorBox').style.display = 'none';
+            document.getElementById('provisionBtn').disabled = true;
+        }
+	</script>
+</body>
+</html>
