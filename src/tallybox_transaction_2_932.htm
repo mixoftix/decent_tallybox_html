@@ -27,7 +27,7 @@ by shahiN Noursalehi
 <body class="dark-mode">
     <header>
         <h1>Decent TallyBox</h1>
-        <p>(Wallet Transaction)</p>
+        <p>(Wallet Transaction - ver: 2.932)</p>
 
         <label>
             <input type="checkbox" id="darkModeToggle" checked onchange="toggleDarkMode()"> Dark Mode
@@ -138,7 +138,8 @@ by shahiN Noursalehi
     <div id="loadWalletResult" class="result-box" style="display: none;"></div>
     <div id="loadWalletSuccess" class="wallet-box" style="display: none;"></div>
     <div id="transactionResult" class="result-box" style="display: none;"></div>
-    <div id="transactionBroadcast" class="provisioning-box" style="display: none;"></div>
+    <div id="signedTransactionBox" class="provisioning-box" style="display: none;"></div>
+    <div id="offlineTransactionBox" class="wallet-box" style="display: none;"></div>
     <div id="errorBox" class="error-box" style="display: none;"></div>
 
     <footer>by shahiN Noursalehi <br> With special thanks to Grok, for all credit and support.</footer>
@@ -178,21 +179,30 @@ by shahiN Noursalehi
             }
         }
 
-		// ==================== GLOBAL CONFIGURATION ====================
-		const graphDomains = [
-			{ 
-				domain: 'gpp_mars.mixoftix.net', 
-				tokens: ['2ZR'] 
-			},
-			{ 
-				domain: 'gpp_venus.mixoftix.net', 
-				tokens: [''] 
-			},
-			{ 
-				domain: 'gpp_pluto.mixoftix.net', 
-				tokens: [''] 
-			}
-		];
+        // ==================== GLOBAL CONFIGURATION ====================
+        const graphDomains = [
+            { 
+                domain: 'gpp_mars.mixoftix.net', 
+                tokens: ['2ZR'],
+                offline: 'http://gpp_mars_ws.mixoftix.net' 
+            },
+            { 
+                domain: 'gpp_venus.mixoftix.net', 
+                tokens: [''],
+                offline: 'http://gpp_venus_ws.mixoftix.net' 
+            },
+            { 
+                domain: 'gpp_pluto.mixoftix.net', 
+                tokens: [''],
+                offline: 'http://gpp_pluto_ws.mixoftix.net' 
+            }
+        ];
+		
+        // Get offline domain for a graph
+        function getOfflineDomain(graphDomain) {
+            const graph = graphDomains.find(g => g.domain === graphDomain);
+            return graph ? graph.offline : null;
+        }
 		
 		// Helper function
 		function getTokensForGraph(domain) {
@@ -365,7 +375,7 @@ by shahiN Noursalehi
             const elementsToHide = [
                 'receiveWallet', 'transactionInput', 
                 'loadWalletResult', 'loadWalletSuccess', 
-                'transactionResult', 'transactionBroadcast', 'errorBox'
+                'transactionResult', 'signedTransactionBox', 'offlineTransactionBox', 'errorBox'
             ];
             elementsToHide.forEach(id => document.getElementById(id).style.display = 'none');
             
@@ -439,7 +449,7 @@ by shahiN Noursalehi
             const elementsToHide = [
                 'receiveWallet', 'transactionInput', 
                 'loadWalletResult', 'loadWalletSuccess', 
-                'transactionResult', 
+                'transactionResult', 'offlineTransactionBox',
                 'errorBox', 'pointOfSaleForm', 'pointOfSaleLabel', 'qrcode', 
                 'receiveWalletResult'
             ];
@@ -463,7 +473,7 @@ by shahiN Noursalehi
             const elementsToHide = [
                 'loadWalletForm', 'transactionInput', 
                 'loadWalletResult', 'loadWalletSuccess', 
-                'transactionResult', 'transactionBroadcast', 'errorBox'
+                'transactionResult', 'signedTransactionBox', 'offlineTransactionBox', 'errorBox'
             ];
             elementsToHide.forEach(id => document.getElementById(id).style.display = 'none');
             
@@ -642,7 +652,7 @@ by shahiN Noursalehi
             const elementsToHide = [
                 'loadWalletForm', 'receiveWallet', 
                 'loadWalletResult', 'loadWalletSuccess', 
-                'transactionResult', 'transactionBroadcast', 'errorBox'
+                'transactionResult', 'signedTransactionBox', 'offlineTransactionBox', 'errorBox'
             ];
             elementsToHide.forEach(id => document.getElementById(id).style.display = 'none');
             
@@ -747,18 +757,20 @@ by shahiN Noursalehi
             }
         }
     
-
+	
 		// Sign transaction
 		async function signTransaction() {
 		
 			// hide previous signing attempts..
-			document.getElementById('transactionBroadcast').style.display = 'none';
-
+			document.getElementById('signedTransactionBox').style.display = 'none';
+            document.getElementById('offlineTransactionBox').style.display = 'none';
+			
 			if (!currentKeyPair || !currentWalletAddress) {
 				document.getElementById('errorBox').textContent = 'Error: No wallet loaded. Load a wallet first.';
 				document.getElementById('errorBox').style.display = 'block';
 				document.getElementById('transactionResult').style.display = 'none';
-				document.getElementById('transactionBroadcast').style.display = 'none';
+				document.getElementById('signedTransactionBox').style.display = 'none';
+	            document.getElementById('offlineTransactionBox').style.display = 'none';				
 				return;
 			}
 		
@@ -777,7 +789,7 @@ by shahiN Noursalehi
 				document.getElementById('errorBox').textContent = 'Error: Invalid graph selected.';
 				document.getElementById('errorBox').style.display = 'block';
 				document.getElementById('transactionResult').style.display = 'none';
-				document.getElementById('transactionBroadcast').style.display = 'none';
+				document.getElementById('signedTransactionBox').style.display = 'none';
 				return;
 			}
 		
@@ -785,7 +797,7 @@ by shahiN Noursalehi
 				document.getElementById('errorBox').textContent = 'Error: Invalid input. Ensure Target Address and Amount are filled correctly.';
 				document.getElementById('errorBox').style.display = 'block';
 				document.getElementById('transactionResult').style.display = 'none';
-				document.getElementById('transactionBroadcast').style.display = 'none';
+				document.getElementById('signedTransactionBox').style.display = 'none';
 				return;
 			}
 		
@@ -794,7 +806,7 @@ by shahiN Noursalehi
 				document.getElementById('errorBox').textContent = `Error: Invalid source wallet address format. ${sourceWalletCheck.error}`;
 				document.getElementById('errorBox').style.display = 'block';
 				document.getElementById('transactionResult').style.display = 'none';
-				document.getElementById('transactionBroadcast').style.display = 'none';
+				document.getElementById('signedTransactionBox').style.display = 'none';
 				return;
 			}
 		
@@ -803,7 +815,7 @@ by shahiN Noursalehi
 				document.getElementById('errorBox').textContent = `Error: Invalid target wallet address format. ${targetWalletCheck.error}`;
 				document.getElementById('errorBox').style.display = 'block';
 				document.getElementById('transactionResult').style.display = 'none';
-				document.getElementById('transactionBroadcast').style.display = 'none';
+				document.getElementById('signedTransactionBox').style.display = 'none';
 				return;
 			}
 		
@@ -836,6 +848,7 @@ by shahiN Noursalehi
 				return;
 			}
 
+            // Signing logic
 			const transactionData = `${graph_from}~${graph_to}~${currentWalletAddress}~${targetAddress}~${token}~${amount}~${orderId}~${utcUnix}`;
 			const msgHash = await sha256(transactionData);
 			const ec = new elliptic.ec('p256');
@@ -857,7 +870,13 @@ by shahiN Noursalehi
 				'the_sign', sigBase64,
 				'publicKey_xy_compressed', currentPublicKeyB58
 			].join('~');
+
+            const offlineDomain = getOfflineDomain(graph_to);
+            const offlineUrl = offlineDomain 
+                ? `${offlineDomain}/` 
+                : '#';
 		
+            // Detail data flow
 			const output = [
 				`Step 1 - Transaction Data:\n${transactionData}\n`,
 				`Step 2 - SHA-256 Hash:\n${msgHash}\n`,
@@ -866,12 +885,13 @@ by shahiN Noursalehi
 			].join('\n');
 		
 			document.getElementById('transactionResult').textContent = output;
-			const broadcastDiv = document.getElementById('transactionBroadcast');
+			const broadcastDiv = document.getElementById('signedTransactionBox');
 			broadcastDiv.innerHTML = 'Signed Transaction (offline):<br><div id="transactionQR"></div><br>' +
 									'<div class="transaction-line">' +
 									'<span class="transaction-string">' + rawTransaction + '</span>' +
 									`<button id="transactionCopyButton" class="copy-button" onclick="copyToClipboard('${rawTransaction}', 'transactionCopyButton')">Copy</button>` +
 									'</div>';
+
 			new QRCode(document.getElementById('transactionQR'), {
 				text: rawTransaction,
 				width: 300,
@@ -880,13 +900,26 @@ by shahiN Noursalehi
 				colorLight: '#ffffff',
 				correctLevel: QRCode.CorrectLevel.H
 			});
+			
+            // NEW: Simple Offline URL Box (Only URL)
+            const offlineBox = document.getElementById('offlineTransactionBox');
+            offlineBox.innerHTML =  'To Submit Transaction:<br>' +
+									'<center><span class="transaction-string">' + 
+									'<a href="' + offlineUrl + 
+									'" target="_blank" style="color: #0a3; font-size: 15px; word-break: break-all;">' + offlineUrl + 
+									'</a></span></center>'
+									;
+				
+            offlineBox.style.display = 'block';
+			
 			document.getElementById('errorBox').style.display = 'none';
 			if (document.getElementById('detailDataFlowToggle').checked) {
 				document.getElementById('transactionResult').style.display = 'block';
 			}
-			document.getElementById('transactionBroadcast').style.display = 'block';
-			document.getElementById('transactionBroadcast').dataset.rawTransaction = rawTransaction;
+			document.getElementById('signedTransactionBox').style.display = 'block';
+			document.getElementById('signedTransactionBox').dataset.rawTransaction = rawTransaction;
 		}
+
 		
 		function populateTransactionGraphDropdown() {
 			const graphInputSelect = document.getElementById('graphInput');
