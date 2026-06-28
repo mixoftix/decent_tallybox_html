@@ -1,7 +1,7 @@
 <!--
 Decent TallyBox (Wallet) Transaction Script
-Version: 2.932 (MVP)
-Updated: 2026-06-19
+Version: 2.934 (MVP)
+Updated: 2026-06-28
 
 This script enables a Tallybox wallet (https://wallet.mixoftix.net) for secure management of
 tokens on a DAG network. This implementation provides AES-256-CBC encryption
@@ -184,17 +184,20 @@ by shahiN Noursalehi
             { 
                 domain: 'gpp_mars.mixoftix.net', 
                 tokens: ['2ZR'],
-                offline: 'http://gpp_mars_ws.mixoftix.net' 
+                offline: 'http://gpp_mars_ws.mixoftix.net',
+                zones: ['solo_1']
             },
             { 
                 domain: 'gpp_venus.mixoftix.net', 
                 tokens: [''],
-                offline: 'http://gpp_venus_ws.mixoftix.net' 
+                offline: 'http://gpp_venus_ws.mixoftix.net',
+                zones: ['solo_2']
             },
             { 
                 domain: 'gpp_pluto.mixoftix.net', 
                 tokens: [''],
-                offline: 'http://gpp_pluto_ws.mixoftix.net' 
+                offline: 'http://gpp_pluto_ws.mixoftix.net',
+                zones: ['solo_1','solo_2']
             }
         ];
 		
@@ -204,6 +207,27 @@ by shahiN Noursalehi
             return graph ? graph.offline : null;
         }
 		
+		// Helper function
+		// Get zones for a graph
+		function getZonesForGraph(domain) {
+			const graph = graphDomains.find(g => g.domain === domain);
+			return graph && graph.zones ? graph.zones : [];
+		}
+		
+		// Check if two graphs can transfer (share common zone)
+		function haveCommonZone(graphFrom, graphTo) {
+			const zonesFrom = getZonesForGraph(graphFrom);
+			const zonesTo   = getZonesForGraph(graphTo);
+		
+			// If either graph has no zones defined → only allow internal transfers
+			if (zonesFrom.length === 0 || zonesTo.length === 0) {
+				return graphFrom === graphTo;
+			}
+		
+			// Check intersection
+			return zonesFrom.some(zone => zonesTo.includes(zone));
+		}
+
 		// Helper function
 		function getTokensForGraph(domain) {
 			const graph = graphDomains.find(g => g.domain === domain);
@@ -235,17 +259,27 @@ by shahiN Noursalehi
 			});
 		}
 
-		// SIGN: Populate token dropdowns based on selected graph
+		// SIGN: Populate token dropdowns based on selected graph + zone validation
 		function populateTokenDropdownsSign(graphFrom, graphTo) {
+			const canTransfer = haveCommonZone(graphFrom, graphTo);
+		
 			const tokensFrom = getTokensForGraph(graphFrom);
 			const tokensTo   = getTokensForGraph(graphTo);
 			
 			// Get intersection (common tokens)
-			const commonTokens = tokensFrom.filter(token => tokensTo.includes(token));
+			const commonTokens = tokensFrom.filter(token => tokensTo.includes(token) && token !== '');
 		
 			const tokenSelect = document.getElementById('tokenSelect');
 			tokenSelect.innerHTML = '<option value="null" selected>null</option>';
-			
+		
+			if (!canTransfer) {
+				const opt = document.createElement('option');
+				opt.value = "null";
+				opt.textContent = "(Transfer not allowed - No common zone)";
+				tokenSelect.appendChild(opt);
+				return;
+			}
+		
 			if (commonTokens.length === 0) {
 				const opt = document.createElement('option');
 				opt.value = "null";
@@ -783,6 +817,14 @@ by shahiN Noursalehi
 			const orderId = document.getElementById('orderId').value.trim() || '';
 			const utcUnix = Math.floor(Date.now() / 1000).toString();
 		
+			// === Zone Validation ===
+			if (!haveCommonZone(graph_from, graph_to)) {
+				document.getElementById('errorBox').textContent = 
+					`Error: (no common zone) \nTransfer from ${graph_from} to ${graph_to} is not allowed.`;
+				document.getElementById('errorBox').style.display = 'block';
+				return;
+			}
+
 			// Update based on selected graph
 			const selectedGraphConfig = graphDomains.find(g => g.domain === graph_to);
 			if (!selectedGraphConfig) {
@@ -968,6 +1010,7 @@ by shahiN Noursalehi
 			graphInputSelect.addEventListener('change', function() {
 				const graphFrom = document.getElementById('graphLoginSign').value;
 				const graphTo = this.value;
+				
 				populateTokenDropdownsSign(graphFrom, graphTo);
 			});
 		});
