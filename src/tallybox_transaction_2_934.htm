@@ -970,13 +970,21 @@ by shahiN Noursalehi
 			graphDomains.forEach(graph => {
 				const option = document.createElement('option');
 				option.value = graph.domain;
-				option.textContent = graph.domain;
+				
+				const zones = graph.zones && graph.zones.length > 0 
+					? graph.zones.join(', ') 
+					: 'no zone';
+				
+				option.textContent = `${graph.domain}  [ ${zones} ]`;
+				
 				if (graph.domain === selectedGraph) option.selected = true;
 				graphInputSelect.appendChild(option);
 			});
 			
-			populateTokenDropdownsSign(selectedGraph,selectedGraph);
+			// Populate tokens based on current selection
+			populateTokenDropdownsSign(selectedGraph, selectedGraph);
 		}
+
 
 		function populateGraphDropdown() {
 			const loadGraphSelect = document.getElementById('loadGraph');
@@ -985,7 +993,13 @@ by shahiN Noursalehi
 			graphDomains.forEach(graph => {
 				const option = document.createElement('option');
 				option.value = graph.domain;
-				option.textContent = graph.domain;
+				
+				const zones = graph.zones && graph.zones.length > 0 
+					? graph.zones.join(', ') 
+					: 'no zone';
+				
+				option.textContent = `${graph.domain}  [ ${zones} ]`;
+				
 				if (graph.domain === selectedGraph) option.selected = true;
 				loadGraphSelect.appendChild(option);
 			});
